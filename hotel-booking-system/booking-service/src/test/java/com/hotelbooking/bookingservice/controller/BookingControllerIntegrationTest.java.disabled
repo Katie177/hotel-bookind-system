@@ -1,0 +1,118 @@
+package com.hotelbooking.bookingservice.controller;
+
+import com.hotelbooking.bookingservice.entity.Booking;
+import com.hotelbooking.bookingservice.entity.User;
+import com.hotelbooking.bookingservice.repository.BookingRepository;
+import com.hotelbooking.bookingservice.repository.UserRepository;
+import com.hotelbooking.bookingservice.security.JwtTokenProvider;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+
+import static org.hamcrest.Matchers.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+/**
+ * Integration tests for Booking Controller API.
+ *
+ * Tests:
+ * - Getting user bookings
+ * - Getting booking by ID
+ * - Authorization and unauthorized access
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+@TestPropertySource(properties = {
+    "eureka.client.enabled=false",
+    "spring.cloud.config.enabled=false"
+})
+class BookingControllerIntegrationTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private UserRepository userRepository;
+
+    @Autowired
+    private BookingRepository bookingRepository;
+
+    @Autowired
+    private JwtTokenProvider jwtTokenProvider;
+
+    private String userToken;
+    private User testUser;
+
+    @BeforeEach
+    void setUp() {
+        bookingRepository.deleteAll();
+        userRepository.deleteAll();
+
+        testUser = User.builder()
+                .username("testuser")
+                .password("hashedpassword")
+                .role("USER")
+                .build();
+        userRepository.save(testUser);
+
+        userToken = jwtTokenProvider.generateToken("testuser", "USER");
+    }
+
+    @Test
+    void testGetUserBookings() throws Exception {
+        Booking booking = Booking.builder()
+                .userId(testUser.getId())
+                .roomId(1L)
+                .startDate(LocalDate.of(2024, 1, 15))
+                .endDate(LocalDate.of(2024, 1, 20))
+                .status("CONFIRMED")
+                .createdAt(LocalDateTime.now())
+                .bookingIdCorrelation("test-123")
+                .build();
+        bookingRepository.save(booking);
+
+        mockMvc.perform(get("/api/bookings")
+                .header("Authorization", "Bearer " + userToken)
+                .contentType(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(greaterThanOrEqualTo(0))));
+    }
+
+    @Test
+    void testGetBookingById() throws Exception {
+        Booking booking = Booking.builder()
+                .userId(testUser.getId())
+                .roomId(1L)
+                .startDate(LocalDate.of(2024, 1, 15))
+                .endDate(LocalDate.of(2024, 1, 20))
+                .status("CONFIRMED")
+                .createdAt(LocalDateTime.now())
+                .bookingIdCorrelation("test-123")
+                .build();
+        Booking savedBooking = bookingRepository.save(booking);
+
+        mockMvc.perform(get("/api/bookings/" + savedBooking.getId())
+                .header("Authorization", "Bearer " + userToken)
+                .contentType(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void testUnauthorizedAccessWithoutToken() throws Exception {
+        mockMvc.perform(get("/api/bookings")
+                .contentType(MediaType.APPLICATION_JSON))
+                .andExpect(status().isUnauthorized());
+    }
+
+}

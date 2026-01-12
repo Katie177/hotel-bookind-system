@@ -1,0 +1,46 @@
+# Resilience4j Configuration for Hotel Service
+# This configuration provides fault tolerance and resilience patterns
+
+resilience4j:
+  # Retry configuration
+  retry:
+    instances:
+      hotelService:
+        maxAttempts: 3
+        waitDuration: 1000ms
+        enableExponentialBackoff: true
+        exponentialBackoffMultiplier: 2
+        retryExceptions:
+          - org.springframework.web.client.RestClientException
+
+  # Circuit Breaker configuration
+  circuitbreaker:
+    instances:
+      hotelService:
+        registerHealthIndicator: true
+        slidingWindowSize: 10
+        minimumNumberOfCalls: 5
+        permittedNumberOfCallsInHalfOpenState: 3
+        automaticTransitionFromOpenToHalfOpenEnabled: true
+        waitDurationInOpenState: 5000ms
+        failureRateThreshold: 50
+        eventConsumerBufferSize: 10
+
+  # Timeout configuration
+  timelimiter:
+    instances:
+      hotelService:
+        timeoutDuration: 2000ms
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,metrics,circuitbreakers,retries
+  endpoint:
+    health:
+      show-details: when-authorized
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true

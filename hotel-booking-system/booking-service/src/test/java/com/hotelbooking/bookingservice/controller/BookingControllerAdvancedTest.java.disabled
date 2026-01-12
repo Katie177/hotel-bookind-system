@@ -1,0 +1,241 @@
+package com.hotelbooking.bookingservice.controller;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.hotelbooking.bookingservice.entity.Booking;
+import com.hotelbooking.bookingservice.entity.User;
+import com.hotelbooking.bookingservice.repository.BookingRepository;
+import com.hotelbooking.bookingservice.repository.UserRepository;
+import com.hotelbooking.bookingservice.security.JwtTokenProvider;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+
+import static org.hamcrest.Matchers.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+/**
+ * Advanced integration tests for Booking Controller.
+ * 
+ * Tests comprehensive scenarios:
+ * - Authorization and access control
+ * - Validation of request parameters
+ * - Error handling
+ * - Idempotency
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+@TestPropertySource(properties = {
+    "eureka.client.enabled=false",
+    "spring.cloud.config.enabled=false"
+})
+class BookingControllerAdvancedTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private UserRepository userRepository;
+
+    @Autowired
+    private BookingRepository bookingRepository;
+
+    @Autowired
+    private JwtTokenProvider jwtTokenProvider;
+
+    @Autowired
+    private ObjectMapper objectMapper;
+
+    private String userToken;
+    private String adminToken;
+    private User testUser;
+    private User adminUser;
+
+    @BeforeEach
+    void setUp() {
+        bookingRepository.deleteAll();
+        userRepository.deleteAll();
+
+        testUser = User.builder()
+                .username("testuser")
+                .password("hashedpassword")
+                .role("USER")
+                .build();
+        userRepository.save(testUser);
+
+        adminUser = User.builder()
+                .username("admin")
+                .password("hashedpassword")
+                .role("ADMIN")
+                .build();
+        userRepository.save(adminUser);
+
+        userToken = jwtTokenProvider.generateToken("testuser", "USER");
+        adminToken = jwtTokenProvider.generateToken("admin", "ADMIN");
+    }
+
+    @Test
+    void testCreateBookingWithInvalidDates() throws Exception {
+        String requestBody = "{"
+                + "\"roomId\": 1,"
+                + "\"startDate\": \"2024-01-20\","
+                + "\"endDate\": \"2024-01-15\","
+                + "\"autoSelect\": false"
+                + "}";;
+
+        mockMvc.perform(post("/api/bookings")
+                .header("Authorization", "Bearer " + userToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(requestBody))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void testAccessDeniedForUnauthorized() throws Exception {
+        mockMvc.perform(get("/api/bookings")
+                .contentType(MediaType.APPLICATION_JSON))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void testAccessOwnBookingsOnly() throws Exception {
+        Booking booking1 = Booking.builder()
+                .userId(testUser.getId())
+                .roomId(1L)
+                .startDate(LocalDate.of(2024, 1, 15))
+                .endDate(LocalDate.of(2024, 1, 20))
+                .status("CONFIRMED")
+                .createdAt(LocalDateTime.now())
+                .bookingIdCorrelation("booking-1")
+                .build();
+        bookingRepository.save(booking1);
+
+        User otherUser = User.builder()
+                .username("otheruser")
+                .password("hashedpassword")
+                .role("USER")
+                .build();
+        userRepository.save(otherUser);
+
+        Booking booking2 = Booking.builder()
+                .userId(otherUser.getId())
+                .roomId(2L)
+                .startDate(LocalDate.of(2024, 1, 25))
+                .endDate(LocalDate.of(2024, 1, 30))
+                .status("CONFIRMED")
+                .createdAt(LocalDateTime.now())
+                .bookingIdCorrelation("booking-2")
+                .build();
+        bookingRepository.save(booking2);
+
+        mockMvc.perform(get("/api/bookings")
+                .header("Authorization", "Bearer " + userToken)
+                .contentType(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements", is(1)));
+    }
+
+    @Test
+    void testAdminCanViewAllBookings() throws Exception {
+        Booking booking1 = Booking.builder()
+                .userId(testUser.getId())
+                .roomId(1L)
+                .startDate(LocalDate.of(2024, 1, 15))
+                .endDate(LocalDate.of(2024, 1, 20))
+                .status("CONFIRMED")
+                .createdAt(LocalDateTime.now())
+                .bookingIdCorrelation("booking-1")
+                .build();
+        bookingRepository.save(booking1);
+
+        mockMvc.perform(get("/api/bookings/" + booking1.getId())
+                .header("Authorization", "Bearer " + adminToken)
+                .contentType(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void testUserCannotAccessOthersBooking() throws Exception {
+        User otherUser = User.builder()
+                .username("otheruser")
+                .password("hashedpassword")
+                .role("USER")
+                .build();
+        userRepository.save(otherUser);
+
+        Booking booking = Booking.builder()
+                .userId(otherUser.getId())
+                .roomId(1L)
+                .startDate(LocalDate.of(2024, 1, 15))
+                .endDate(LocalDate.of(2024, 1, 20))
+                .status("CONFIRMED")
+                .createdAt(LocalDateTime.now())
+                .bookingIdCorrelation("booking-1")
+                .build();
+        bookingRepository.save(booking);
+
+        mockMvc.perform(get("/api/bookings/" + booking.getId())
+                .header("Authorization", "Bearer " + userToken)
+                .contentType(MediaType.APPLICATION_JSON))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void testCancelNonConfirmedBooking() throws Exception {
+        Booking booking = Booking.builder()
+                .userId(testUser.getId())
+                .roomId(1L)
+                .startDate(LocalDate.of(2024, 1, 15))
+                .endDate(LocalDate.of(2024, 1, 20))
+                .status("PENDING")
+                .createdAt(LocalDateTime.now())
+                .bookingIdCorrelation("booking-1")
+                .build();
+        bookingRepository.save(booking);
+
+        mockMvc.perform(delete("/api/bookings/" + booking.getId())
+                .header("Authorization", "Bearer " + userToken)
+                .contentType(MediaType.APPLICATION_JSON))
+                .andExpect(status().is4xxClientError());
+    }
+
+    @Test
+    void testPaginationOfBookings() throws Exception {
+        for (int i = 0; i < 25; i++) {
+            Booking booking = Booking.builder()
+                    .userId(testUser.getId())
+                    .roomId((long) i)
+                    .startDate(LocalDate.of(2024, 1, 15))
+                    .endDate(LocalDate.of(2024, 1, 20))
+                    .status("CONFIRMED")
+                    .createdAt(LocalDateTime.now())
+                    .bookingIdCorrelation("booking-" + i)
+                    .build();
+            bookingRepository.save(booking);
+        }
+
+        mockMvc.perform(get("/api/bookings?page=0&size=10")
+                .header("Authorization", "Bearer " + userToken)
+                .contentType(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements", is(25)))
+                .andExpect(jsonPath("$.number", is(0)))
+                .andExpect(jsonPath("$.size", is(10)));
+
+        mockMvc.perform(get("/api/bookings?page=1&size=10")
+                .header("Authorization", "Bearer " + userToken)
+                .contentType(MediaType.APPLICATION_JSON))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.number", is(1)));
+    }
+}

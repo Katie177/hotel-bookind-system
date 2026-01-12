@@ -1,0 +1,65 @@
+version: '3.8'
+
+services:
+  eureka-server:
+    build:
+      context: eureka-server
+      dockerfile: eureka-server/Dockerfile
+    ports:
+      - "8761:8761"
+    environment:
+      - SPRING_PROFILES_ACTIVE=docker
+    networks:
+      - hotel-booking-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8761/eureka/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  hotel-service:
+    build:
+      context: hotel-service
+      dockerfile: hotel-service/Dockerfile
+    ports:
+      - "8081:8081"
+    environment:
+      - SPRING_PROFILES_ACTIVE=docker
+      - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=http://eureka-server:8761/eureka/
+    depends_on:
+      - eureka-server
+    networks:
+      - hotel-booking-network
+
+  booking-service:
+    build:
+      context: booking-service
+      dockerfile: booking-service/Dockerfile
+    ports:
+      - "8082:8082"
+    environment:
+      - SPRING_PROFILES_ACTIVE=docker
+      - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=http://eureka-server:8761/eureka/
+      - HOTEL_SERVICE_URL=http://hotel-service:8081
+    depends_on:
+      - eureka-server
+    networks:
+      - hotel-booking-network
+
+  api-gateway:
+    build:
+      context: api-gateway
+      dockerfile: api-gateway/Dockerfile
+    ports:
+      - "8080:8080"
+    environment:
+      - SPRING_PROFILES_ACTIVE=docker
+      - EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=http://eureka-server:8761/eureka/
+    depends_on:
+      - eureka-server
+    networks:
+      - hotel-booking-network
+
+networks:
+  hotel-booking-network:
+    driver: bridge

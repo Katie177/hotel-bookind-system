@@ -1,0 +1,83 @@
+  application:
+    name: booking-service
+  datasource:
+    url: jdbc:h2:mem:bookingdb
+    driver-class-name: org.h2.Driver
+    username: sa
+    password:
+  jpa:
+    database-platform: org.hibernate.dialect.H2Dialect
+    hibernate:
+      ddl-auto: create-drop
+    show-sql: false
+  h2:
+    console:
+      enabled: true
+
+server:
+  port: 8082
+
+eureka:
+  client:
+    serviceUrl:
+      defaultZone: http://localhost:8761/eureka/
+  instance:
+    preferIpAddress: true
+
+app:
+  jwt:
+    secret: mySecretKeyThatIsAtLeast256BitsLongForHS256Algorithm1234567890
+    expiration: 3600000
+
+hotel:
+  service:
+    url: http://hotel-service
+
+logging:
+  level:
+    root: INFO
+    com.hotelbooking: DEBUG
+
+spring:
+  cloud:
+    sleuth:
+      tracing:
+        engine: brave
+      sampler:
+        probability: 1.0
+    zipkin:
+      base-url: http://localhost:9411/
+      sender:
+        type: web
+      enabled: true
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+
+resilience4j:
+  retry:
+    instances:
+      hotelService:
+        maxAttempts: 3
+        waitDuration: 1000ms
+        enableExponentialBackoff: true
+        exponentialBackoffMultiplier: 2
+        retryExceptions:
+          - org.springframework.web.client.RestClientException
+  circuitbreaker:
+    instances:
+      hotelService:
+        registerHealthIndicator: true
+        slidingWindowSize: 10
+        minimumNumberOfCalls: 5
+        permittedNumberOfCallsInHalfOpenState: 3
+        automaticTransitionFromOpenToHalfOpenEnabled: true
+        waitDurationInOpenState: 5000
+        failureRateThreshold: 50
+        eventConsumerBufferSize: 10
+  timelimiter:
+    instances:
+      hotelService:
+        timeoutDuration: 2000ms
+
